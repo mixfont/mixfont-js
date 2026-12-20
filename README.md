@@ -34,7 +34,7 @@ For more information, see the [Mixfont website](https://www.mixfont.com) and the
 
 ## Examples
 
-Try [editable font samples and download the TTF files](https://www.mixfont.com/docs/guides/font-examples) to compare variable, chromatic, and multilingual fonts. The examples below pair each original input with its generated font.
+Try [editable font samples and download the TTF files](https://www.mixfont.com/docs/guides/font-generation#font-examples) to compare variable, chromatic, and multilingual fonts. The examples below pair each original input with its generated font.
 
 <table>
   <thead>
