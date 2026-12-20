@@ -11,7 +11,23 @@ export type GenerationStatus =
   | "failed";
 
 export type GenerationInputType = "text" | "image";
-export type GenerationGlyphSet = "standard" | "extended";
+export type GenerationResultGlyphSet =
+  | "standard"
+  | "extended"
+  | "vietnamese"
+  | "cyrillic"
+  | "chinese-demo"
+  | "chinese-simplified"
+  | "japanese-demo"
+  | "japanese";
+export type GenerationGlyphSet =
+  | GenerationResultGlyphSet
+  | "english"
+  | "latin"
+  | "chinese-sample"
+  | "japanese-sample";
+export type GenerationFontType = "static" | "variable" | "chromatic";
+export type GenerationQuality = "default" | "high";
 
 export type Generation = {
   id: string;
@@ -19,7 +35,10 @@ export type Generation = {
   ttfUrl: string | null;
   status: GenerationStatus;
   inputType: GenerationInputType;
-  glyphSet: GenerationGlyphSet;
+  glyphSet: GenerationResultGlyphSet;
+  fontType?: GenerationFontType;
+  quality?: GenerationQuality;
+  creditsCharged?: number;
   progressPercent: number;
   pollUrl?: string;
   error?: string;
@@ -27,7 +46,9 @@ export type Generation = {
 };
 
 type CreateGenerationBase = {
-  glyphSet?: GenerationGlyphSet;
+  glyphSet?: GenerationGlyphSet | "basic";
+  fontType?: GenerationFontType;
+  quality?: GenerationQuality;
 };
 
 export type CreateGenerationOptions =
@@ -56,7 +77,10 @@ type ApiGeneration = {
   ttf_url: string | null;
   status: GenerationStatus;
   input_type: GenerationInputType;
-  glyph_set: GenerationGlyphSet;
+  glyph_set: GenerationResultGlyphSet;
+  font_type?: GenerationFontType;
+  quality?: GenerationQuality;
+  credits_charged?: number;
   progress_percent: number;
   poll_url?: string;
   error?: string;
@@ -177,6 +201,8 @@ export class GenerationsClient {
     const body = {
       ...(hasPrompt ? { prompt: options.prompt } : { image_url: options.imageUrl }),
       ...(options.glyphSet ? { glyph_set: options.glyphSet } : {}),
+      font_type: options.fontType,
+      quality: options.quality,
     };
     const path = hasPrompt ? "/font-generations/text" : "/font-generations/image";
     const generation = await this.client.request<ApiGeneration>(path, {
@@ -321,6 +347,9 @@ const toGeneration = (generation: ApiGeneration): Generation => ({
   status: generation.status,
   inputType: generation.input_type,
   glyphSet: generation.glyph_set,
+  ...(generation.font_type === undefined ? {} : { fontType: generation.font_type }),
+  ...(generation.quality === undefined ? {} : { quality: generation.quality }),
+  ...(generation.credits_charged === undefined ? {} : { creditsCharged: generation.credits_charged }),
   progressPercent: generation.progress_percent,
   ...(generation.poll_url === undefined ? {} : { pollUrl: generation.poll_url }),
   ...(hasText(generation.error) ? { error: generation.error } : {}),

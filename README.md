@@ -34,7 +34,7 @@ For more information, see the [Mixfont website](https://www.mixfont.com) and the
 
 ## Examples
 
-These examples show prompt and image inputs paired with generated font files from Mixfont.
+Try [editable font samples and download the TTF files](https://www.mixfont.com/docs/guides/font-examples) to compare variable, chromatic, and multilingual fonts. The examples below pair each original input with its generated font.
 
 <table>
   <thead>
@@ -178,7 +178,7 @@ Create a font generation:
 ```ts
 const generation = await mixfont.generations.create({
   prompt: "A condensed sci-fi display font",
-  glyphSet: "standard",
+  glyphSet: "english",
 });
 
 console.log(generation.id);
@@ -204,7 +204,10 @@ Create a generation from a reference image:
 
 ```ts
 const generation = await mixfont.generations.create({
-  imageUrl: "https://example.com/reference.png",
+  imageUrl: "https://static.mixfont.com/assets/20260603-210216-image-n06hmmov.webp",
+  glyphSet: "latin",
+  fontType: "variable",
+  quality: "high",
 });
 ```
 
@@ -242,9 +245,11 @@ Starts a new font generation and returns immediately.
 
 | Option     | Type                       | Description                                   |
 | ---------- | -------------------------- | --------------------------------------------- |
-| `prompt`   | `string`                   | Text prompt for the generated font.           |
+| `prompt`   | `string`                   | Font description with 12 to 2,000 characters after trimming whitespace.           |
 | `imageUrl` | `string`                   | Public HTTPS URL for a JPEG, PNG, or WebP reference image up to 20 MB. |
-| `glyphSet` | `"standard" \| "extended"` | Optional glyph set. Defaults to `standard`.   |
+| `glyphSet` | `string` | Optional character set. Defaults to English. |
+| `fontType` | `string` | `static` (default), `variable`, or `chromatic`. |
+| `quality` | `string` | `default` or `high`. |
 
 Provide exactly one of `prompt` or `imageUrl`.
 
@@ -252,12 +257,13 @@ Provide exactly one of `prompt` or `imageUrl`.
 
 ### Glyph sets
 
-| Glyph set  | Best for                                               | Glyphs | Typical timing |
-| ---------- | ------------------------------------------------------ | ------ | -------------- |
-| `standard` | English concepting, prototypes, headings, and logos    | 72     | Around 25 seconds on average |
-| `extended` | Production candidates for Latin-language text beyond English | 319 | 2-3 minutes |
+Use `english` for English or `latin` for broader Latin coverage. Both support static, variable, and chromatic fonts at either quality. Choose `vietnamese` for static fonts at either quality.
 
-`standard` includes English letters, numbers, and basic punctuation. `extended` supports all Latin languages, including special characters, and costs more API credits.
+Use `cyrillic`, `chinese-simplified`, or `japanese` with the default static settings. The `chinese-demo` and `japanese-demo` sets each cover 49 characters.
+
+Unsupported combinations return HTTP 400 before billing.
+
+Check [API pricing](https://www.mixfont.com/docs/pricing) before submitting a batch. Create and status responses include `fontType`, `quality`, and `creditsCharged`. Refunded jobs show zero credits.
 
 <br />
 
@@ -286,7 +292,7 @@ generation fails, is cancelled, or times out.
 
 Write specific prompts that describe the type category, visual style, intended use case, and distinctive details.
 
-Start with `standard` when comparing directions, then use `extended` once you have a candidate worth testing more deeply.
+Start with `english` when comparing directions, then use `latin` once you have a candidate worth testing more deeply.
 
 Store the generation `id`, original prompt or image URL, and `glyphSet` with each result so your team can compare outputs later.
 
