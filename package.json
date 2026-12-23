@@ -1,7 +1,7 @@
 {
   "name": "mixfont",
-  "version": "0.2.0",
-  "description": "Official JavaScript client for the Mixfont AI font generation API.",
+  "version": "0.3.0",
+  "description": "Official JavaScript client for the Mixfont font and SVG generation API.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -25,6 +25,7 @@
     "mixfont",
     "font",
     "fonts",
+    "svg",
     "font-generation",
     "ai-fonts",
     "typeface",

@@ -19,13 +19,16 @@ export type GenerationResultGlyphSet =
   | "chinese-demo"
   | "chinese-simplified"
   | "japanese-demo"
-  | "japanese";
+  | "japanese"
+  | "korean-demo"
+  | "korean";
 export type GenerationGlyphSet =
   | GenerationResultGlyphSet
   | "english"
   | "latin"
   | "chinese-sample"
-  | "japanese-sample";
+  | "japanese-sample"
+  | "korean-sample";
 export type GenerationFontType = "static" | "variable" | "chromatic";
 export type GenerationQuality = "default" | "high";
 
@@ -43,6 +46,34 @@ export type Generation = {
   pollUrl?: string;
   error?: string;
   createdAt: string;
+};
+
+export type CreateSvgOptions = {
+  prompt: string;
+  quality?: "medium" | "high";
+  aspectRatio?: "auto" | "1:1" | "4:3" | "3:4" | "3:2" | "2:3" | "16:9" | "9:16";
+  referenceImages?: readonly string[];
+};
+
+export type SvgGeneration = {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  width: number;
+  height: number;
+  creditsCharged: number;
+  progressPercent: number;
+  createdAt: string;
+  pollUrl: string;
+  svgUrl: string | null;
+  error?: string;
+};
+
+type ApiSvg = Pick<SvgGeneration, "id" | "status" | "width" | "height" | "error"> & {
+  credits_charged: number;
+  progress_percent: number;
+  created_at: string;
+  poll_url: string;
+  svg_url: string | null;
 };
 
 type CreateGenerationBase = {
@@ -105,10 +136,10 @@ export class MixfontApiError extends MixfontError {
   }
 }
 
-export class MixfontGenerationError extends MixfontError {
-  readonly generation: Generation;
+export class MixfontGenerationError<T = Generation> extends MixfontError {
+  readonly generation: T;
 
-  constructor(message: string, generation: Generation) {
+  constructor(message: string, generation: T) {
     super(message);
     this.generation = generation;
   }
@@ -116,10 +147,10 @@ export class MixfontGenerationError extends MixfontError {
 
 export class MixfontGenerationCancelledError extends MixfontGenerationError {}
 
-export class MixfontTimeoutError extends MixfontError {
-  readonly generation?: Generation;
+export class MixfontTimeoutError<T = Generation> extends MixfontError {
+  readonly generation?: T;
 
-  constructor(message: string, generation?: Generation) {
+  constructor(message: string, generation?: T) {
     super(message);
     this.generation = generation;
   }
@@ -150,12 +181,13 @@ class HttpClient {
     path: string,
     init: {
       body?: unknown;
+      svg?: boolean;
       method: "GET" | "POST";
       signal?: AbortSignal;
     },
   ): Promise<T> {
     const headers: Record<string, string> = {
-      Accept: "application/json",
+      Accept: init.svg ? "image/svg+xml" : "application/json",
       "x-api-key": this.apiKey,
     };
 
@@ -168,7 +200,9 @@ class HttpClient {
       headers,
       method: init.method,
       signal: init.signal,
+      redirect: "error",
     });
+    if (init.svg && response.ok) return (await response.text()) as T;
     const body = await readJsonBody(response);
 
     if (!response.ok) {
@@ -183,12 +217,69 @@ class HttpClient {
   }
 }
 
-export class GenerationsClient {
-  private readonly client: HttpClient;
+abstract class GenerationPoller<T extends Generation | SvgGeneration> {
+  constructor(protected readonly client: HttpClient) {}
 
-  constructor(client: HttpClient) {
-    this.client = client;
+  protected abstract readonly failureMessage: string;
+  abstract get(id: string): Promise<T>;
+
+  async wait(
+    id: string,
+    options: WaitForGenerationOptions = {},
+  ): Promise<T> {
+    const intervalMs = normalizePositiveNumber(
+      options.intervalMs,
+      DEFAULT_WAIT_INTERVAL_MS,
+    );
+    const timeoutMs = normalizePositiveNumber(
+      options.timeoutMs,
+      DEFAULT_WAIT_TIMEOUT_MS,
+    );
+    const startedAt = Date.now();
+    let lastGeneration: T | undefined;
+
+    while (Date.now() - startedAt <= timeoutMs) {
+      throwIfAborted(options.signal);
+
+      lastGeneration = await this.get(id);
+
+      if (lastGeneration.status === "succeeded") {
+        return lastGeneration;
+      }
+
+      if (lastGeneration.status === "failed") {
+        throw new MixfontGenerationError(
+          lastGeneration.error ?? this.failureMessage,
+          lastGeneration,
+        );
+      }
+
+      if (lastGeneration.status === "cancelled" && "ttfUrl" in lastGeneration) {
+        throw new MixfontGenerationCancelledError(
+          "Font generation was cancelled.",
+          lastGeneration,
+        );
+      }
+
+      const elapsedMs = Date.now() - startedAt;
+      const remainingMs = timeoutMs - elapsedMs;
+
+      if (remainingMs <= 0) {
+        break;
+      }
+
+      await sleep(Math.min(intervalMs, remainingMs), options.signal);
+    }
+
+    throw new MixfontTimeoutError(
+      `Timed out waiting for Mixfont generation ${id}.`,
+      lastGeneration,
+    );
   }
+}
+
+export class GenerationsClient extends GenerationPoller<Generation> {
+  protected readonly failureMessage = "Font generation failed.";
 
   async create(options: CreateGenerationOptions): Promise<Generation> {
     const hasPrompt = hasText(options.prompt);
@@ -224,67 +315,56 @@ export class GenerationsClient {
 
     return toGeneration(generation);
   }
+}
 
-  async wait(
-    id: string,
-    options: WaitForGenerationOptions = {},
-  ): Promise<Generation> {
-    const intervalMs = normalizePositiveNumber(
-      options.intervalMs,
-      DEFAULT_WAIT_INTERVAL_MS,
-    );
-    const timeoutMs = normalizePositiveNumber(
-      options.timeoutMs,
-      DEFAULT_WAIT_TIMEOUT_MS,
-    );
-    const startedAt = Date.now();
-    let lastGeneration: Generation | undefined;
+const toSvg = (job: ApiSvg): SvgGeneration => ({
+  id: job.id,
+  status: job.status,
+  width: job.width,
+  height: job.height,
+  creditsCharged: job.credits_charged,
+  progressPercent: job.progress_percent,
+  createdAt: job.created_at,
+  pollUrl: job.poll_url,
+  svgUrl: job.svg_url,
+  ...(hasText(job.error) ? { error: job.error } : {}),
+});
 
-    while (Date.now() - startedAt <= timeoutMs) {
-      throwIfAborted(options.signal);
+export class SvgClient extends GenerationPoller<SvgGeneration> {
+  protected readonly failureMessage = "SVG generation failed.";
 
-      lastGeneration = await this.get(id);
+  async create(options: CreateSvgOptions): Promise<SvgGeneration> {
+    if (!hasText(options.prompt)) throw new MixfontError("An SVG prompt is required.");
+    return toSvg(await this.client.request<ApiSvg>("/svg", {
+      method: "POST",
+      body: {
+        prompt: options.prompt,
+        quality: options.quality,
+        aspect_ratio: options.aspectRatio,
+        reference_images: options.referenceImages,
+      },
+    }));
+  }
 
-      if (lastGeneration.status === "succeeded") {
-        return lastGeneration;
-      }
+  async get(id: string): Promise<SvgGeneration> {
+    const path = `/svg/${encodeURIComponent(normalizeGenerationId(id))}`;
+    return toSvg(await this.client.request<ApiSvg>(path, { method: "GET" }));
+  }
 
-      if (lastGeneration.status === "failed") {
-        throw new MixfontGenerationError(
-          lastGeneration.error ?? "Font generation failed.",
-          lastGeneration,
-        );
-      }
-
-      if (lastGeneration.status === "cancelled") {
-        throw new MixfontGenerationCancelledError(
-          "Font generation was cancelled.",
-          lastGeneration,
-        );
-      }
-
-      const elapsedMs = Date.now() - startedAt;
-      const remainingMs = timeoutMs - elapsedMs;
-
-      if (remainingMs <= 0) {
-        break;
-      }
-
-      await sleep(Math.min(intervalMs, remainingMs), options.signal);
-    }
-
-    throw new MixfontTimeoutError(
-      `Timed out waiting for Mixfont generation ${id}.`,
-      lastGeneration,
-    );
+  async download(id: string): Promise<string> {
+    const path = `/svg/${encodeURIComponent(normalizeGenerationId(id))}/download`;
+    return this.client.request<string>(path, { method: "GET", svg: true });
   }
 }
 
 export class Mixfont {
   readonly generations: GenerationsClient;
+  readonly svg: SvgClient;
 
   constructor(options: MixfontOptions) {
-    this.generations = new GenerationsClient(new HttpClient(options));
+    const client = new HttpClient(options);
+    this.generations = new GenerationsClient(client);
+    this.svg = new SvgClient(client);
   }
 }
 
